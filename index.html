@@ -5,69 +5,183 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CameraLink</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <style>
 body {
   background:#10131c;
   color:white;
   font-family:Arial,sans-serif;
   text-align:center;
-  padding:25px;
+  padding:22px;
 }
 button {
-  padding:14px 22px;
-  margin:8px;
-  border:0;
-  border-radius:9px;
   background:#2878e5;
   color:white;
+  border:0;
+  padding:14px;
+  border-radius:9px;
+  margin:8px;
   font-size:16px;
 }
+button:disabled { opacity:.5; }
 video {
   width:100%;
   max-width:450px;
-  border-radius:12px;
   background:#252a36;
+  border-radius:12px;
+  margin-top:15px;
+}
+input {
+  width:90%;
+  padding:12px;
+  border-radius:8px;
+  margin:10px;
 }
 </style>
 </head>
 <body>
+
 <h1>CameraLink</h1>
-<p>Demostración de cámara autorizada</p>
+<p id="status">Conexión segura mediante WebRTC</p>
 
-<video id="camera" autoplay playsinline muted></video>
+<div id="host">
+  <h2>Tu sala</h2>
+  <button id="create">Crear sala</button>
+  <p id="room"></p>
+  <input id="link" readonly placeholder="Aquí aparecerá tu enlace">
+  <button id="copy" hidden>Copiar enlace</button>
+  <h3>Cámara de tu amigo</h3>
+  <video id="remote" autoplay playsinline controls></video>
+</div>
 
-<br>
-<button id="start">Activar cámara</button>
-<button id="stop">Detener cámara</button>
+<div id="guest" hidden>
+  <h2>Compartir cámara</h2>
+  <p>Al continuar, Chrome solicitará permiso para usar tu cámara.</p>
+  <button id="share">Compartir mi cámara</button>
+  <video id="local" autoplay playsinline muted></video>
+</div>
 
-<p id="status">Cámara apagada</p>
+<button id="stop" hidden>Detener transmisión</button>
 
 <script>
-let stream = null;
+let peer = null;
+let activeCall = null;
+let localStream = null;
 
-document.getElementById("start").onclick = async () => {
+const status = document.getElementById("status");
+const params = new URLSearchParams(location.search);
+const hostId = params.get("join");
+
+if (hostId) {
+  document.getElementById("host").hidden = true;
+  document.getElementById("guest").hidden = false;
+}
+
+document.getElementById("create").onclick = () => {
+  status.textContent = "Creando sala...";
+
+  peer = new Peer();
+
+  peer.on("open", id => {
+    const url = location.origin + location.pathname +
+      "?join=" + encodeURIComponent(id);
+
+    document.getElementById("room").textContent =
+      "Sala creada: " + id;
+    document.getElementById("link").value = url;
+    document.getElementById("copy").hidden = false;
+    status.textContent = "Esperando a tu amigo...";
+
+    peer.on("call", call => {
+      activeCall = call;
+      call.answer();
+
+      call.on("stream", stream => {
+        document.getElementById("remote").srcObject = stream;
+        status.textContent = "Tu amigo está transmitiendo.";
+        document.getElementById("stop").hidden = false;
+      });
+
+      call.on("close", () => {
+        document.getElementById("remote").srcObject = null;
+        status.textContent = "Transmisión finalizada.";
+      });
+    });
+  });
+
+  peer.on("error", error => {
+    status.textContent = "Error de conexión: " + error.type;
+  });
+};
+
+document.getElementById("copy").onclick = async () => {
+  const input = document.getElementById("link");
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
+    await navigator.clipboard.writeText(input.value);
+    status.textContent = "Enlace copiado.";
+  } catch {
+    input.select();
+    status.textContent = "Copia el enlace seleccionado.";
+  }
+};
+
+document.getElementById("share").onclick = async () => {
+  try {
+    status.textContent = "Solicitando permiso de cámara...";
+
+    localStream = await navigator.mediaDevices.getUserMedia({
       video: true,
       audio: false
     });
-    document.getElementById("camera").srcObject = stream;
-    document.getElementById("status").textContent =
-      "Cámara activada";
+
+    document.getElementById("local").srcObject = localStream;
+
+    peer = new Peer();
+
+    peer.on("open", () => {
+      activeCall = peer.call(hostId, localStream);
+
+      activeCall.on("close", () => {
+        status.textContent = "Conexión finalizada.";
+      });
+
+      activeCall.on("error", () => {
+        status.textContent = "No se pudo conectar.";
+      });
+
+      status.textContent = "Conectando con la sala...";
+      document.getElementById("stop").hidden = false;
+    });
+
+    peer.on("error", error => {
+      status.textContent = "Error: " + error.type;
+    });
+
   } catch (error) {
-    document.getElementById("status").textContent =
-      "No se pudo acceder a la cámara";
+    status.textContent = "No se pudo activar la cámara.";
   }
 };
 
 document.getElementById("stop").onclick = () => {
-  if (stream) {
-    stream.getTracks().forEach(track => track.stop());
-    stream = null;
+  if (localStream) {
+    localStream.getTracks().forEach(track => track.stop());
+    localStream = null;
   }
-  document.getElementById("camera").srcObject = null;
-  document.getElementById("status").textContent =
-    "Cámara apagada";
+
+  if (activeCall) {
+    activeCall.close();
+    activeCall = null;
+  }
+
+  if (peer) {
+    peer.destroy();
+    peer = null;
+  }
+
+  document.getElementById("local").srcObject = null;
+  document.getElementById("remote").srcObject = null;
+  document.getElementById("stop").hidden = true;
+  status.textContent = "Transmisión detenida.";
 };
 </script>
 </body>
