@@ -1,0 +1,74 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CameraLink</title>
+<style>
+body {
+  background:#10131c;
+  color:white;
+  font-family:Arial,sans-serif;
+  text-align:center;
+  padding:25px;
+}
+button {
+  padding:14px 22px;
+  margin:8px;
+  border:0;
+  border-radius:9px;
+  background:#2878e5;
+  color:white;
+  font-size:16px;
+}
+video {
+  width:100%;
+  max-width:450px;
+  border-radius:12px;
+  background:#252a36;
+}
+</style>
+</head>
+<body>
+<h1>CameraLink</h1>
+<p>Demostración de cámara autorizada</p>
+
+<video id="camera" autoplay playsinline muted></video>
+
+<br>
+<button id="start">Activar cámara</button>
+<button id="stop">Detener cámara</button>
+
+<p id="status">Cámara apagada</p>
+
+<script>
+let stream = null;
+
+document.getElementById("start").onclick = async () => {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: true,
+      audio: false
+    });
+    document.getElementById("camera").srcObject = stream;
+    document.getElementById("status").textContent =
+      "Cámara activada";
+  } catch (error) {
+    document.getElementById("status").textContent =
+      "No se pudo acceder a la cámara";
+  }
+};
+
+document.getElementById("stop").onclick = () => {
+  if (stream) {
+    stream.getTracks().forEach(track => track.stop());
+    stream = null;
+  }
+  document.getElementById("camera").srcObject = null;
+  document.getElementById("status").textContent =
+    "Cámara apagada";
+};
+</script>
+</body>
+</html>
